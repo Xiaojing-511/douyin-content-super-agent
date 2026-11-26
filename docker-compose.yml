@@ -42,6 +42,10 @@ services:
       RERANK_MODEL: ${RERANK_MODEL:-}
       SEARCH_BASE_URL: ${SEARCH_BASE_URL:-https://qianfan.baidubce.com}
       SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
       PDF_FONT_PATH: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
       PDF_FONT_FAMILY: NotoSansCJK-Regular
     volumes:
