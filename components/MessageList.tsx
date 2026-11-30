@@ -10,9 +10,17 @@ interface MessageListProps {
   messages: VisibleMessage[];
   isLoadingHistory: boolean;
   hasConnectionError: boolean;
+  approvalDisabled: boolean;
+  onResolveApproval: (approved: boolean) => void;
 }
 
-export function MessageList({ messages, isLoadingHistory, hasConnectionError }: MessageListProps) {
+export function MessageList({
+  messages,
+  isLoadingHistory,
+  hasConnectionError,
+  approvalDisabled,
+  onResolveApproval,
+}: MessageListProps) {
   const bottomMarkerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,7 +47,12 @@ export function MessageList({ messages, isLoadingHistory, hasConnectionError }: 
             <p className="user-bubble">{message.content}</p>
           </div>
         ) : (
-          <AssistantMessage key={message.localKey} message={message} />
+          <AssistantMessage
+            key={message.localKey}
+            message={message}
+            approvalDisabled={approvalDisabled}
+            onResolveApproval={onResolveApproval}
+          />
         ),
       )}
       <div ref={bottomMarkerRef} />
@@ -47,7 +60,15 @@ export function MessageList({ messages, isLoadingHistory, hasConnectionError }: 
   );
 }
 
-function AssistantMessage({ message }: { message: VisibleMessage }) {
+function AssistantMessage({
+  message,
+  approvalDisabled,
+  onResolveApproval,
+}: {
+  message: VisibleMessage;
+  approvalDisabled: boolean;
+  onResolveApproval: (approved: boolean) => void;
+}) {
   const parsed = splitExportMarkers(message.content);
   const files = dedupeExportLinks([...(message.exports ?? []), ...parsed.files]);
   return (
@@ -56,6 +77,13 @@ function AssistantMessage({ message }: { message: VisibleMessage }) {
       <div className="assistant-block">
         <ProcessDisclosure steps={message.process} live={message.live === true} />
         {parsed.body ? <p className="assistant-text">{parsed.body}</p> : null}
+        {message.approval ? (
+          <ApprovalCardView
+            approval={message.approval}
+            disabled={approvalDisabled}
+            onResolve={onResolveApproval}
+          />
+        ) : null}
         {files.map((file) => (
           <ExportLinkView key={file.fileId} file={file} />
         ))}
@@ -134,6 +162,43 @@ function markFor(step: ProcessStep): string {
     return "–";
   }
   return "✓";
+}
+
+function ApprovalCardView({
+  approval,
+  disabled,
+  onResolve,
+}: {
+  approval: NonNullable<VisibleMessage["approval"]>;
+  disabled: boolean;
+  onResolve: (approved: boolean) => void;
+}) {
+  return (
+    <section className="approval-card" aria-label={approval.title}>
+      <p className="approval-title">{approval.title}</p>
+      {approval.summary ? <p className="approval-summary">{approval.summary}</p> : null}
+      {approval.fields.map((field) =>
+        Array.from(field.value).length > 80 ? (
+          <pre key={field.label} className="approval-preview">
+            {field.value}
+          </pre>
+        ) : (
+          <p key={field.label} className="approval-field">
+            <span>{field.label}</span>
+            {field.value}
+          </p>
+        ),
+      )}
+      <div className="approval-actions">
+        <button type="button" disabled={disabled} onClick={() => onResolve(true)}>
+          允许
+        </button>
+        <button type="button" className="approval-cancel" disabled={disabled} onClick={() => onResolve(false)}>
+          取消
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function ExportLinkView({ file }: { file: ExportLink }) {

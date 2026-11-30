@@ -23,6 +23,31 @@ export interface ConversationMessage {
 
 export interface ConversationHistory {
   messages: ConversationMessage[];
+  /** 图停在确认上时才有。没有待确认操作时是 null。 */
+  pending: PendingTurn | null;
+}
+
+/** 给人看的确认卡。id 来自检查点里的 interrupt，恢复时原样送回。 */
+export interface ApprovalCard {
+  id: string;
+  action: string;
+  title: string;
+  summary: string;
+  fields: ApprovalField[];
+}
+
+export interface ApprovalField {
+  label: string;
+  value: string;
+}
+
+/** 停在确认时，页面上已经出现、但还没写入消息表的这一轮。 */
+export interface PendingTurn {
+  userText: string;
+  assistantText: string;
+  process: ProcessStep[] | null;
+  files: ExportLink[];
+  approval: ApprovalCard;
 }
 
 export interface MessageDeltaData {
@@ -76,4 +101,6 @@ export interface VisibleMessage {
   live?: boolean;
   process?: ProcessStep[];
   exports?: ExportLink[];
+  /** 这一轮停在确认上。只有还没落库的助手气泡会带。 */
+  approval?: ApprovalCard;
 }

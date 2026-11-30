@@ -1,4 +1,5 @@
 import { ensureConversationSchema } from "@/lib/db/client";
+import { readVisiblePending } from "@/lib/conversation/pending-turn";
 import { listMessages } from "@/lib/conversation/repository";
 import { openVisitor, withVisitorCookie } from "@/lib/conversation/visitor";
 import { logError, logInfo } from "@/lib/logging";
@@ -13,7 +14,16 @@ export async function GET(request: Request) {
   try {
     await ensureConversationSchema();
     const messages = await listMessages(visitor.threadId);
-    return withVisitorCookie(Response.json({ messages }), visitor);
+    let pending = null;
+    try {
+      pending = await readVisiblePending(visitor.threadId);
+    } catch (error: unknown) {
+      logError("没有读到待确认的操作", {
+        会话: visitor.threadId,
+        原因: error instanceof Error ? error.message : "未知错误",
+      });
+    }
+    return withVisitorCookie(Response.json({ messages, pending }), visitor);
   } catch (error: unknown) {
     logError("读取历史失败", {
       会话: visitor.threadId,

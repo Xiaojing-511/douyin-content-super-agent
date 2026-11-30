@@ -15,7 +15,10 @@ import * as schema from "@/lib/db/schema";
 const globalForDatabase = globalThis as unknown as {
   advisorSql?: postgres.Sql;
   conversationSchemaReady?: Promise<void>;
+  conversationSchemaVersion?: number;
 };
+
+const CONVERSATION_SCHEMA_VERSION = 2;
 
 function sqlClient(): postgres.Sql {
   if (!globalForDatabase.advisorSql) {
@@ -40,9 +43,14 @@ export function getSqlClient(): postgres.Sql {
 }
 
 export async function ensureConversationSchema(): Promise<void> {
-  if (!globalForDatabase.conversationSchemaReady) {
+  if (
+    globalForDatabase.conversationSchemaVersion !== CONVERSATION_SCHEMA_VERSION ||
+    !globalForDatabase.conversationSchemaReady
+  ) {
+    globalForDatabase.conversationSchemaVersion = CONVERSATION_SCHEMA_VERSION;
     globalForDatabase.conversationSchemaReady = createConversationSchema().catch((error: unknown) => {
       globalForDatabase.conversationSchemaReady = undefined;
+      globalForDatabase.conversationSchemaVersion = undefined;
       throw error;
     });
   }
@@ -68,6 +76,16 @@ async function createConversationSchema(): Promise<void> {
   await sql.unsafe(`
     CREATE INDEX IF NOT EXISTS ix_conversation_messages_thread_id_id
       ON conversation_messages (thread_id, id)
+  `);
+  await sql.unsafe(`
+    CREATE TABLE IF NOT EXISTS pending_turns (
+      thread_id varchar(64) PRIMARY KEY,
+      user_text text NOT NULL,
+      assistant_text text NOT NULL,
+      process jsonb,
+      files jsonb,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
   `);
   logInfo("对话消息表已就绪");
 }

@@ -18,12 +18,13 @@ import {
   loadConversationHistory,
   requestStopGeneration,
   streamReply,
+  streamResume,
 } from "@/components/conversationClient";
 import { clientLogger } from "@/components/clientLogger";
-import { parseProcessStep, stepFromTool, upsertProcessStep, writeStep } from "@/lib/conversation/process";
-import type { ConversationHistory, ExportLink, ProcessStep, VisibleMessage } from "@/lib/conversation/types";
+import { markWaitingForApproval, parseProcessStep, stepFromTool, upsertProcessStep, writeStep } from "@/lib/conversation/process";
+import type { ApprovalCard, ConversationHistory, ExportLink, ProcessStep, VisibleMessage } from "@/lib/conversation/types";
 
-export type SendOutcome = "completed" | "cancelled" | "failed";
+export type SendOutcome = "completed" | "cancelled" | "failed" | "paused";
 
 const EMPTY_ASSISTANT_LOCAL_KEY = "streaming-assistant";
 const HISTORY_RETRY_LIMIT = 8;
@@ -34,7 +35,9 @@ interface SingleConversationState {
   errorMessage: string;
   isLoadingHistory: boolean;
   isStreaming: boolean;
+  awaitingApproval: boolean;
   sendMessage: (content: string, options: { webSearch: boolean }) => Promise<SendOutcome>;
+  resolveApproval: (approved: boolean) => Promise<void>;
   stopGeneration: () => void;
 }
 
@@ -43,20 +46,58 @@ export function useSingleConversation(): SingleConversationState {
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [approval, setApproval] = useState<ApprovalCard | null>(null);
   const stopControllerRef = useRef<AbortController | null>(null);
   const stopRequestedRef = useRef(false);
+  const approvalRef = useRef<ApprovalCard | null>(null);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
-  const applyHistory = useCallback((history: ConversationHistory) => {
-    setMessages(
-      history.messages.map((message) => ({
-        localKey: `saved-${message.id}`,
-        role: message.role,
-        content: message.content,
-        process: message.process ?? undefined,
-      })),
+  const showApproval = useCallback((card: ApprovalCard) => {
+    approvalRef.current = card;
+    setApproval(card);
+    setMessages((currentMessages) =>
+      currentMessages.map((message) =>
+        message.localKey === EMPTY_ASSISTANT_LOCAL_KEY
+          ? {
+              ...message,
+              live: false,
+              approval: card,
+              process: markWaitingForApproval(message.process ?? []),
+            }
+          : message,
+      ),
     );
+  }, []);
+
+  const applyHistory = useCallback((history: ConversationHistory) => {
+    const saved = history.messages.map((message) => ({
+      localKey: `saved-${message.id}`,
+      role: message.role,
+      content: message.content,
+      process: message.process ?? undefined,
+    }));
+    const pending = history.pending;
+    approvalRef.current = pending?.approval ?? null;
+    setApproval(pending?.approval ?? null);
+    if (!pending) {
+      setMessages(saved);
+    } else {
+      setMessages([
+        ...saved,
+        ...(pending.userText
+          ? [{ localKey: "pending-user", role: "user" as const, content: pending.userText }]
+          : []),
+        {
+          localKey: EMPTY_ASSISTANT_LOCAL_KEY,
+          role: "assistant" as const,
+          content: pending.assistantText,
+          process: pending.process ?? undefined,
+          exports: pending.files,
+          approval: pending.approval,
+        },
+      ]);
+    }
     clientLogger.info("页面已换成数据库里的对话", {
       条数: history.messages.length,
       消息: history.messages.map((message) => ({
@@ -112,7 +153,7 @@ export function useSingleConversation(): SingleConversationState {
   const sendMessage = useCallback(
     async (content: string, options: { webSearch: boolean }): Promise<SendOutcome> => {
       const trimmedContent = content.trim();
-      if (!trimmedContent || isStreaming) {
+      if (!trimmedContent || isStreaming || approvalRef.current) {
         return "failed";
       }
 
@@ -146,6 +187,7 @@ export function useSingleConversation(): SingleConversationState {
       let receivedDeltaCount = 0;
       let assistantText = "";
       let streamWasPersisted = false;
+      let pausedForApproval = false;
       try {
         await streamReply(
           trimmedContent,
@@ -187,6 +229,10 @@ export function useSingleConversation(): SingleConversationState {
                 ),
               );
             },
+            onInterrupt: (card) => {
+              pausedForApproval = true;
+              showApproval(card);
+            },
             onDone: () => {
               streamWasPersisted = true;
               clientLogger.info("模型回复已显示完整", {
@@ -203,6 +249,9 @@ export function useSingleConversation(): SingleConversationState {
           () => stopRequestedRef.current,
           options.webSearch,
         );
+        if (pausedForApproval) {
+          return "paused";
+        }
         if (streamWasPersisted) {
           try {
             clientLogger.info("回复已结束，开始重新读取已保存的对话");
@@ -249,7 +298,120 @@ export function useSingleConversation(): SingleConversationState {
         setIsStreaming(false);
       }
     },
-    [applyHistory, isStreaming, replaceWithSavedHistory],
+    [applyHistory, isStreaming, replaceWithSavedHistory, showApproval],
+  );
+
+  const resolveApproval = useCallback(
+    async (approved: boolean): Promise<void> => {
+      const current = approvalRef.current;
+      if (!current || isStreaming) {
+        return;
+      }
+      const stopController = new AbortController();
+      stopControllerRef.current = stopController;
+      stopRequestedRef.current = false;
+      setErrorMessage("");
+      setIsStreaming(true);
+      setMessages((currentMessages) =>
+        currentMessages.map((message) =>
+          message.localKey === EMPTY_ASSISTANT_LOCAL_KEY ? { ...message, live: true, approval: undefined } : message,
+        ),
+      );
+
+      let streamWasPersisted = false;
+      let pausedForApproval = false;
+      try {
+        await streamResume(
+          current.id,
+          approved,
+          {
+            onDelta: (deltaText) => {
+              setMessages((currentMessages) =>
+                currentMessages.map((message) =>
+                  message.localKey === EMPTY_ASSISTANT_LOCAL_KEY
+                    ? {
+                        ...message,
+                        content: message.content + deltaText,
+                        process: upsertProcessStep(message.process ?? [], writeStep()),
+                      }
+                    : message,
+                ),
+              );
+            },
+            onStatus: (status) => {
+              const step = parseProcessStep(status);
+              if (!step) {
+                return;
+              }
+              setMessages((currentMessages) => updateStreamingProcess(currentMessages, step));
+            },
+            onTool: (tool) => {
+              setMessages((currentMessages) => updateStreamingProcess(currentMessages, stepFromTool(tool)));
+            },
+            onFile: (file) => {
+              setMessages((currentMessages) =>
+                currentMessages.map((message) =>
+                  message.localKey === EMPTY_ASSISTANT_LOCAL_KEY
+                    ? { ...message, exports: addExport(message.exports, file) }
+                    : message,
+                ),
+              );
+            },
+            onInterrupt: (card) => {
+              pausedForApproval = true;
+              showApproval(card);
+            },
+            onDone: () => {
+              streamWasPersisted = true;
+            },
+            onStreamError: (message) => {
+              setErrorMessage(message);
+              showApproval(current);
+            },
+          },
+          stopController.signal,
+          () => stopRequestedRef.current,
+        );
+        if (streamWasPersisted) {
+          try {
+            await replaceWithSavedHistory();
+          } catch {
+            setErrorMessage("回复已经保存，但没有重新读到历史。刷新页面即可看到。");
+          }
+          return;
+        }
+        if (!pausedForApproval) {
+          showApproval(current);
+        }
+      } catch (error: unknown) {
+        const message = error instanceof ConversationRequestError ? error.message : "";
+        if (message) {
+          setErrorMessage(message);
+        }
+        try {
+          const history = await loadConversationHistory();
+          if (history.pending) {
+            applyHistory(history);
+            return;
+          }
+        } catch {
+          // 历史没读到时，把原来的确认卡留在页面上。
+        }
+        showApproval(current);
+      } finally {
+        stopRequestedRef.current = false;
+        if (stopControllerRef.current === stopController) {
+          stopControllerRef.current = null;
+        }
+        setMessages((currentMessages) =>
+          currentMessages.map((message) =>
+            message.localKey === EMPTY_ASSISTANT_LOCAL_KEY ? { ...message, live: false } : message,
+          ),
+        );
+        setIsStreaming(false);
+      }
+    },
+    [applyHistory, isStreaming, replaceWithSavedHistory, showApproval],
   );
 
   return {
@@ -257,7 +419,9 @@ export function useSingleConversation(): SingleConversationState {
     errorMessage,
     isLoadingHistory,
     isStreaming,
+    awaitingApproval: approval !== null,
     sendMessage,
+    resolveApproval,
     stopGeneration,
   };
 }

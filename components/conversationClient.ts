@@ -13,6 +13,7 @@
 import { clientLogger } from "@/components/clientLogger";
 import { ServerSentEventBuffer } from "@/lib/conversation/parse-server-sent-events";
 import type {
+  ApprovalCard,
   ConversationHistory,
   ExportLink,
   MessageDeltaData,
@@ -49,8 +50,9 @@ export async function loadConversationHistory(): Promise<ConversationHistory> {
   const history = (await response.json()) as ConversationHistory;
   clientLogger.info("历史接口已返回", {
     条数: history.messages.length,
+    待确认: history.pending?.approval.action ?? "无",
   });
-  return history;
+  return { messages: history.messages, pending: history.pending ?? null };
 }
 
 /** 让服务端停下当前这一轮。返回 false 表示这一轮已经结束，或停止请求没有送到。 */
@@ -77,6 +79,7 @@ export interface StreamHandlers {
   onStatus: (status: StreamStatusData) => void;
   onTool: (tool: StreamToolData) => void;
   onFile: (file: ExportLink) => void;
+  onInterrupt: (approval: ApprovalCard) => void;
   onDone: (doneData: StreamDoneData) => void;
   onStreamError: (message: string) => void;
 }
@@ -89,15 +92,40 @@ export async function streamReply(
   webSearch = false,
 ): Promise<void> {
   clientLogger.info("开始请求对话接口", { 路径: "/api/chat/runs", 内容: content });
+  const response = await openEventStream(
+    "/api/chat/runs",
+    { content, webSearch },
+    signal,
+  );
+  await readEventStream(response, handlers, signal, isStopRequested);
+}
+
+export async function streamResume(
+  interruptId: string,
+  approved: boolean,
+  handlers: StreamHandlers,
+  signal: AbortSignal,
+  isStopRequested: () => boolean = () => false,
+): Promise<void> {
+  clientLogger.info("开始请求确认接口", { 路径: "/api/chat/runs/resume", 允许: approved });
+  const response = await openEventStream(
+    "/api/chat/runs/resume",
+    { interruptId, resume: { approved } },
+    signal,
+  );
+  await readEventStream(response, handlers, signal, isStopRequested);
+}
+
+async function openEventStream(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch("/api/chat/runs", {
+    response = await fetch(path, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Accept: "text/event-stream",
       },
-      body: JSON.stringify({ content, webSearch }),
+      body: JSON.stringify(body),
       signal,
     });
   } catch (error: unknown) {
@@ -116,19 +144,29 @@ export async function streamReply(
       detail = "";
     }
     clientLogger.error("对话接口没有开始回复", { 状态码: response.status, 响应: detail });
-    if (response.status === 409) {
-      throw new ConversationRequestError(readErrorDetail(detail) ?? "上一轮还在生成");
+    const message = readErrorDetail(detail);
+    if (message) {
+      throw new ConversationRequestError(message);
     }
     throw new ConversationRequestError("顾问服务没有开始回复。");
   }
 
   clientLogger.info("对话接口已连接，开始读取事件流", { 状态码: response.status });
+  return response;
+}
 
+async function readEventStream(
+  response: Response,
+  handlers: StreamHandlers,
+  signal: AbortSignal,
+  isStopRequested: () => boolean,
+): Promise<void> {
   const eventBuffer = new ServerSentEventBuffer();
   const textDecoder = new TextDecoder();
-  const reader = response.body.getReader();
+  const reader = response.body!.getReader();
   let sawDone = false;
   let sawError = false;
+  let sawInterrupt = false;
 
   try {
     while (true) {
@@ -144,11 +182,14 @@ export async function streamReply(
         if (serverEvent.eventName === "error") {
           sawError = true;
         }
+        if (serverEvent.eventName === "interrupt") {
+          sawInterrupt = true;
+        }
         dispatchServerEvent(serverEvent.eventName, serverEvent.data, handlers);
       }
     }
   } catch (error: unknown) {
-    if (sawDone) {
+    if (sawDone || sawInterrupt) {
       return;
     }
     if (isAbortError(error) || signal.aborted || isStopRequested()) {
@@ -163,7 +204,7 @@ export async function streamReply(
     }
   }
 
-  if (sawDone || sawError) {
+  if (sawDone || sawError || sawInterrupt) {
     return;
   }
   if (signal.aborted || isStopRequested()) {
@@ -229,6 +270,14 @@ function dispatchServerEvent(eventName: string, data: unknown, handlers: StreamH
     }
     return;
   }
+  if (eventName === "interrupt") {
+    const approval = readApprovalCard(data);
+    if (approval) {
+      clientLogger.info("收到确认请求", { 动作: approval.action, 标题: approval.title });
+      handlers.onInterrupt(approval);
+    }
+    return;
+  }
   if (eventName === "message.delta") {
     const deltaData = data as MessageDeltaData;
     handlers.onDelta(deltaData.delta);
@@ -245,4 +294,42 @@ function dispatchServerEvent(eventName: string, data: unknown, handlers: StreamH
     clientLogger.error("收到错误事件", { 原因: errorData.message });
     handlers.onStreamError(errorData.message);
   }
+}
+
+function readApprovalCard(data: unknown): ApprovalCard | null {
+  if (typeof data !== "object" || data === null) {
+    return null;
+  }
+  const record = data as {
+    id?: unknown;
+    action?: unknown;
+    title?: unknown;
+    summary?: unknown;
+    fields?: unknown;
+  };
+  if (
+    typeof record.id !== "string" ||
+    typeof record.action !== "string" ||
+    typeof record.title !== "string" ||
+    typeof record.summary !== "string" ||
+    !Array.isArray(record.fields)
+  ) {
+    return null;
+  }
+  const fields: ApprovalCard["fields"] = [];
+  for (const field of record.fields) {
+    if (typeof field !== "object" || field === null) {
+      return null;
+    }
+    const label = (field as { label?: unknown }).label;
+    const value = (field as { value?: unknown }).value;
+    if (typeof label !== "string" || typeof value !== "string") {
+      return null;
+    }
+    fields.push({ label, value });
+  }
+  if (fields.length === 0) {
+    return null;
+  }
+  return { id: record.id, action: record.action, title: record.title, summary: record.summary, fields };
 }

@@ -11,10 +11,11 @@
  * 浏览器不能用 EventSource 读取发送接口，因为 EventSource 只支持 GET，而发送消息必须是 POST。
  * 页面用 fetch 读取响应体，并按空行把文本块拆开。因此这里每个事件都以两个换行结束。
  *
- * 已经启用的事件：message.delta、done、error、trace、tool、status、file.saved。
+ * 已经启用的事件：message.delta、done、error、trace、tool、status、file.saved、interrupt。
  * trace 只把调试步骤送到浏览器控制台。页面不展示，也不写入对话。
  * status 和 tool 组成过程条，结束时写入助手行的 process。file.saved 带上可下载的文件编号。
- * 后面才会出现的事件名先不在这里发送：citation、interrupt。
+ * interrupt 表示图已暂停。这次响应到此结束，不发 done，也不把这一轮写入消息表。
+ * 后面才会出现的事件名先不在这里发送：citation。
  */
 
 export function encodeServerSentEvent(eventName: string, payload: Record<string, string>): string {
@@ -48,4 +49,15 @@ export function encodeToolEvent(id: string, phase: string, name: string, detail:
 
 export function encodeFileSavedEvent(fileId: string, title: string, bytes: number): string {
   return encodeServerSentEvent("file.saved", { fileId, title, bytes: String(bytes) });
+}
+
+/** 确认卡。字段里可以有换行，JSON 会把它收成一行。 */
+export function encodeInterruptEvent(approval: {
+  id: string;
+  action: string;
+  title: string;
+  summary: string;
+  fields: { label: string; value: string }[];
+}): string {
+  return `event: interrupt\ndata: ${JSON.stringify(approval)}\n\n`;
 }

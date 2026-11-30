@@ -11,7 +11,9 @@ export function ChatApp() {
       errorMessage={conversation.errorMessage}
       isLoadingHistory={conversation.isLoadingHistory}
       isStreaming={conversation.isStreaming}
+      awaitingApproval={conversation.awaitingApproval}
       onSend={conversation.sendMessage}
+      onResolveApproval={conversation.resolveApproval}
       onStop={conversation.stopGeneration}
     />
   );

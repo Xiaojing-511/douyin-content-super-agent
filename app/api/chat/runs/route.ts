@@ -1,8 +1,9 @@
 import { config, missingModelSettingNames } from "@/lib/config";
-import { ensureAdvisorGraph, iterAdvisorDeltas } from "@/lib/graph/advisor";
+import { ensureAdvisorGraph, iterAdvisorDeltas, readPendingApproval } from "@/lib/graph/advisor";
 import { beginActiveChatRun, endActiveChatRun } from "@/lib/conversation/active-run";
 import { openVisitor, withVisitorCookie } from "@/lib/conversation/visitor";
-import { processToStore, stepFromTool, upsertProcessStep } from "@/lib/conversation/process";
+import { markWaitingForApproval, processToStore, stepFromTool, upsertProcessStep } from "@/lib/conversation/process";
+import { savePendingTurn } from "@/lib/conversation/pending-turn";
 import { appendCompletedTurn, listMessages } from "@/lib/conversation/repository";
 import { exportMarkerLine, type ExportLink } from "@/lib/exports/marker";
 import {
@@ -10,6 +11,7 @@ import {
   encodeDoneEvent,
   encodeErrorEvent,
   encodeFileSavedEvent,
+  encodeInterruptEvent,
   encodeStatusEvent,
   encodeToolEvent,
   encodeTraceEvent,
@@ -51,6 +53,11 @@ export async function POST(request: Request) {
     return withVisitorCookie(chatRequest, visitor);
   }
   const { userText, webSearch } = chatRequest;
+
+  const waiting = await rejectIfAwaitingApproval(threadId);
+  if (waiting) {
+    return withVisitorCookie(waiting, visitor);
+  }
 
   const encoder = new TextEncoder();
   const stopController = new AbortController();
@@ -297,6 +304,33 @@ export async function POST(request: Request) {
             continue;
           }
 
+          if (event.type === "interrupt") {
+            processSteps = markWaitingForApproval(processSteps);
+            try {
+              await savePendingTurn({
+                threadId,
+                userText,
+                assistantText: assistantParts.join(""),
+                process: processToStore(processSteps, false),
+                files: savedFiles,
+              });
+            } catch (error: unknown) {
+              logError("等待确认时没有记下页面上的正文", {
+                会话: threadId,
+                原因: error instanceof Error ? error.message : "未知错误",
+              });
+            }
+            pushTrace("等待用户确认", {
+              会话: threadId,
+              动作: event.approval.action,
+              标题: event.approval.title,
+            });
+            finished = true;
+            enqueue(controller, encoder.encode(encodeInterruptEvent(event.approval)));
+            closeQuietly(controller);
+            return;
+          }
+
           assistantParts.push(event.delta);
           if (!enqueue(controller, encoder.encode(encodeDeltaEvent(event.delta)))) {
             await finishStopped();
@@ -373,6 +407,25 @@ export async function POST(request: Request) {
   return new Response(stream, { headers });
 }
 
+async function rejectIfAwaitingApproval(threadId: string): Promise<Response | null> {
+  try {
+    await ensureConversationSchema();
+    await ensureAdvisorGraph();
+    const pending = await readPendingApproval(threadId);
+    if (!pending) {
+      return null;
+    }
+    logStep("还有操作等待确认", { 会话: threadId, 动作: pending.approval.action });
+    return Response.json({ detail: "请先确认或取消当前操作" }, { status: 409 });
+  } catch (error: unknown) {
+    logError("确认状态没有读到", {
+      会话: threadId,
+      原因: error instanceof Error ? error.message : "未知错误",
+    });
+    return Response.json({ detail: "暂时不能开始这一轮。请确认数据库已启动。" }, { status: 503 });
+  }
+}
+
 function phaseLabel(phase: "prepare" | "model" | "persist"): string {
   if (phase === "model") {
     return "调用模型";
@@ -404,7 +457,7 @@ function errorText(error: unknown): string {
   let message = error instanceof Error ? error.message : "unknown";
   for (const secret of [
     config.llmApiKey,
-    config.searchApiKey,
+    config.tavilyApiKey,
     (process.env.EMBEDDING_API_KEY ?? "").trim(),
     (process.env.RERANK_API_KEY ?? "").trim(),
   ]) {

@@ -10,7 +10,9 @@ interface ChatColumnProps {
   errorMessage: string;
   isLoadingHistory: boolean;
   isStreaming: boolean;
+  awaitingApproval: boolean;
   onSend: (content: string, options: { webSearch: boolean }) => Promise<SendOutcome>;
+  onResolveApproval: (approved: boolean) => void;
   onStop: () => void;
 }
 
@@ -19,7 +21,9 @@ export function ChatColumn({
   errorMessage,
   isLoadingHistory,
   isStreaming,
+  awaitingApproval,
   onSend,
+  onResolveApproval,
   onStop,
 }: ChatColumnProps) {
   return (
@@ -33,10 +37,13 @@ export function ChatColumn({
           messages={messages}
           isLoadingHistory={isLoadingHistory}
           hasConnectionError={errorMessage.length > 0}
+          approvalDisabled={isStreaming}
+          onResolveApproval={onResolveApproval}
         />
       </section>
       <Composer
         isStreaming={isStreaming}
+        awaitingApproval={awaitingApproval}
         errorMessage={errorMessage}
         onSend={onSend}
         onStop={onStop}

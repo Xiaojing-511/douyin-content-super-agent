@@ -6,18 +6,19 @@ import type { SendOutcome } from "@/components/useSingleConversation";
 
 interface ComposerProps {
   isStreaming: boolean;
+  awaitingApproval: boolean;
   errorMessage: string;
   onSend: (content: string, options: { webSearch: boolean }) => Promise<SendOutcome>;
   onStop: () => void;
 }
 
-export function Composer({ isStreaming, errorMessage, onSend, onStop }: ComposerProps) {
+export function Composer({ isStreaming, awaitingApproval, errorMessage, onSend, onStop }: ComposerProps) {
   const [draft, setDraft] = useState("");
   const [webSearch, setWebSearch] = useState(false);
 
   async function submitDraft() {
     const content = draft.trim();
-    if (!content || isStreaming) {
+    if (!content || isStreaming || awaitingApproval) {
       return;
     }
     setDraft("");
@@ -47,7 +48,7 @@ export function Composer({ isStreaming, errorMessage, onSend, onStop }: Composer
           type="button"
           className="tool-toggle"
           aria-pressed={webSearch}
-          disabled={isStreaming}
+          disabled={isStreaming || awaitingApproval}
           onClick={() => setWebSearch((current) => !current)}
         >
           联网搜索
@@ -58,9 +59,9 @@ export function Composer({ isStreaming, errorMessage, onSend, onStop }: Composer
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="写一句想聊的话"
+          placeholder={awaitingApproval ? "请先确认或取消当前操作" : "写一句想聊的话"}
           rows={1}
-          disabled={isStreaming}
+          disabled={isStreaming || awaitingApproval}
           aria-label="消息输入"
         />
         {isStreaming ? (
@@ -68,7 +69,7 @@ export function Composer({ isStreaming, errorMessage, onSend, onStop }: Composer
             停止生成
           </button>
         ) : (
-          <button type="submit" disabled={draft.trim().length === 0}>
+          <button type="submit" disabled={draft.trim().length === 0 || awaitingApproval}>
             发送
           </button>
         )}

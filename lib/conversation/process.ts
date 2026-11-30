@@ -85,6 +85,21 @@ export function parseProcessStep(value: unknown): ProcessStep | null {
   };
 }
 
+/** 图已暂停等人确认。进行中的工具步骤收成「等待确认」，不再转圈。 */
+export function markWaitingForApproval(steps: ProcessStep[]): ProcessStep[] {
+  return steps.map((step) => {
+    if (step.state !== "running" || step.id === WRITE_STEP_ID) {
+      return step;
+    }
+    return {
+      id: step.id,
+      state: "done",
+      title: settleRunningTitle(step.title),
+      detail: "等待确认",
+    };
+  });
+}
+
 /** 落库快照。进行中的步骤在用户停止时写成已停止，否则收成完成。 */
 export function processToStore(steps: ProcessStep[], stopped: boolean): ProcessStep[] | null {
   const stored: ProcessStep[] = [];
@@ -131,7 +146,11 @@ export function processSummary(steps: ProcessStep[]): string {
     }
   }
 
-  const pdfs = settled.filter((step) => step.title === "生成 PDF");
+  if (settled.some((step) => step.detail === "等待确认")) {
+    parts.push("等待确认");
+  }
+
+  const pdfs = settled.filter((step) => step.title === "生成 PDF" && step.detail !== "等待确认");
   if (pdfs.some((step) => step.state === "done")) {
     parts.push("已生成 PDF");
   } else if (pdfs.some((step) => step.state === "failed")) {
