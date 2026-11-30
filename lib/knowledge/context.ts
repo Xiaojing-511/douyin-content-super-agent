@@ -35,7 +35,7 @@ export function renderKnowledgeContext(chunks: readonly RetrievedChunk[]): strin
   }
 
   const blocks = [
-    "下面是本轮从知识库召回的资料。组织回答时优先使用这些资料。用到某一段时，写出它的文档标题。资料没有覆盖的内容，不要说成资料里的结论。",
+    "下面是本轮从知识库召回的资料。机制、说法和边界优先使用这些资料。用到某一段时，写出它的文档标题。资料没有覆盖的内容，不要说成资料里的结论。",
   ];
   chunks.forEach((chunk, index) => {
     blocks.push(`资料 ${index + 1}｜${chunk.docType}｜${chunk.headingPath}\n${chunk.content}`);

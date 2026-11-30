@@ -13,6 +13,7 @@
     "@langchain/langgraph": "^1.7.5",
     "@langchain/langgraph-checkpoint-postgres": "^1.1.4",
     "@langchain/openai": "^1.8.4",
+    "@langchain/tavily": "^1.2.1",
     "drizzle-orm": "^0.45.4",
     "langsmith": "^0.12.0",
     "next": "^16.4.6",

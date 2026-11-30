@@ -9,7 +9,7 @@ import path from "node:path";
  * 嵌入模型和重排模型由 lib/knowledge/settings.ts 在灌库和检索时读取。
  * 重排三项都留空时，检索只按向量距离排序。
  * 模型三项可以留空。留空时发送会返回明确错误，已保存的历史仍然可以打开。
- * 搜索密钥留空时，打开联网开关也不会打到千帆，模型会被告知这一轮不能联网。
+ * 搜索密钥留空时，打开联网开关也不会打到 Tavily，模型会被告知这一轮不能联网。
  */
 
 function databaseUrlFromEnvironment(): string {
@@ -24,8 +24,7 @@ export const config = {
   llmBaseUrl: (process.env.LLM_BASE_URL ?? "").trim(),
   llmApiKey: (process.env.LLM_API_KEY ?? "").trim(),
   llmModel: (process.env.LLM_MODEL ?? "").trim(),
-  searchBaseUrl: (process.env.SEARCH_BASE_URL ?? "https://qianfan.baidubce.com").trim().replace(/\/$/, ""),
-  searchApiKey: (process.env.SEARCH_API_KEY ?? "").trim(),
+  tavilyApiKey: (process.env.TAVILY_API_KEY ?? "").trim(),
   exportRoot: path.join(process.cwd(), "data", "exports"),
   pdfFontPath: (process.env.PDF_FONT_PATH ?? "").trim(),
   pdfFontFamily: (process.env.PDF_FONT_FAMILY ?? "").trim(),
