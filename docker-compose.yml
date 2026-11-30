@@ -46,7 +46,7 @@ services:
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
       LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
       PDF_FONT_PATH: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
-      PDF_FONT_FAMILY: NotoSansCJK-Regular
+      PDF_FONT_FAMILY: NotoSansCJKsc-Regular
     volumes:
       - advisor_exports:/app/data/exports
       - ./prompt:/app/prompt:ro

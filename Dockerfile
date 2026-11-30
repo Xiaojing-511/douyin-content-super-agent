@@ -19,7 +19,7 @@ RUN npm run build
 
 ENV NODE_ENV=production
 ENV PDF_FONT_PATH=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
-ENV PDF_FONT_FAMILY=NotoSansCJK-Regular
+ENV PDF_FONT_FAMILY=NotoSansCJKsc-Regular
 
 EXPOSE 3000
 

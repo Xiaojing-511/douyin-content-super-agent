@@ -70,8 +70,8 @@ function resolvePdfFont(): PdfFont {
     { file: "/System/Library/Fonts/Supplemental/Songti.ttc", family: "STSongti-SC-Regular" },
     { file: "/System/Library/Fonts/Hiragino Sans GB.ttc", family: "HiraginoSansGB-W3" },
     { file: "/System/Library/Fonts/STHeiti Medium.ttc", family: "STHeitiSC-Medium" },
-    { file: "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", family: "NotoSansCJK-Regular" },
-    { file: "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc", family: "NotoSansCJK-Regular" },
+    { file: "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", family: "NotoSansCJKsc-Regular" },
+    { file: "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc", family: "NotoSansCJKsc-Regular" },
   );
   const found = candidates.find((candidate) => candidate.file && existsSync(candidate.file));
   if (!found) {
