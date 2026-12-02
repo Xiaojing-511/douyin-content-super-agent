@@ -18,7 +18,7 @@ const globalForDatabase = globalThis as unknown as {
   conversationSchemaVersion?: number;
 };
 
-const CONVERSATION_SCHEMA_VERSION = 2;
+const CONVERSATION_SCHEMA_VERSION = 3;
 
 function sqlClient(): postgres.Sql {
   if (!globalForDatabase.advisorSql) {
@@ -66,12 +66,17 @@ async function createConversationSchema(): Promise<void> {
       role varchar(16) NOT NULL,
       content text NOT NULL,
       process jsonb,
+      images jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);
   await sql.unsafe(`
     ALTER TABLE conversation_messages
       ADD COLUMN IF NOT EXISTS process jsonb
+  `);
+  await sql.unsafe(`
+    ALTER TABLE conversation_messages
+      ADD COLUMN IF NOT EXISTS images jsonb
   `);
   await sql.unsafe(`
     CREATE INDEX IF NOT EXISTS ix_conversation_messages_thread_id_id
@@ -84,8 +89,13 @@ async function createConversationSchema(): Promise<void> {
       assistant_text text NOT NULL,
       process jsonb,
       files jsonb,
+      images jsonb,
       updated_at timestamptz NOT NULL DEFAULT now()
     )
+  `);
+  await sql.unsafe(`
+    ALTER TABLE pending_turns
+      ADD COLUMN IF NOT EXISTS images jsonb
   `);
   logInfo("对话消息表已就绪");
 }

@@ -6,6 +6,9 @@ data/
 *.log
 *.tsbuildinfo
 doc/
+!doc/
+doc/*
+!doc/分步实现笔记.md
 
 # 误生成的空文件，不是项目入口
 /next

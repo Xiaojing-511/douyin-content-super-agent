@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { readPendingApproval } from "@/lib/graph/advisor";
 import { parseProcess } from "@/lib/conversation/process";
-import type { ExportLink, PendingTurn, ProcessStep } from "@/lib/conversation/types";
+import type { ExportLink, PendingTurn, ProcessStep, UnsplashImage } from "@/lib/conversation/types";
 import { getDatabase } from "@/lib/db/client";
 import { pendingTurns } from "@/lib/db/schema";
 
@@ -20,6 +20,7 @@ export async function savePendingTurn(input: {
   assistantText: string;
   process: ProcessStep[] | null;
   files: ExportLink[];
+  images: UnsplashImage[];
 }): Promise<void> {
   const database = getDatabase();
   await database
@@ -30,6 +31,7 @@ export async function savePendingTurn(input: {
       assistantText: input.assistantText,
       process: input.process,
       files: input.files,
+      images: input.images,
     })
     .onConflictDoUpdate({
       target: pendingTurns.threadId,
@@ -38,6 +40,7 @@ export async function savePendingTurn(input: {
         assistantText: input.assistantText,
         process: input.process,
         files: input.files,
+        images: input.images,
         updatedAt: new Date(),
       },
     });
@@ -63,8 +66,33 @@ export async function readVisiblePending(threadId: string): Promise<PendingTurn 
     assistantText: row?.assistantText ?? "",
     process: row ? parseProcess(row.process) : null,
     files: parseFiles(row?.files),
+    images: parseUnsplashImages(row?.images),
     approval: approval.approval,
   };
+}
+
+function parseUnsplashImages(value: unknown): UnsplashImage[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is UnsplashImage => {
+    if (typeof item !== "object" || item === null) {
+      return false;
+    }
+    const image = item as Partial<UnsplashImage>;
+    return (
+      typeof image.id === "string" &&
+      typeof image.imageUrl === "string" &&
+      image.imageUrl.startsWith("https://images.unsplash.com/") &&
+      typeof image.thumbnailUrl === "string" &&
+      image.thumbnailUrl.startsWith("https://images.unsplash.com/") &&
+      typeof image.altDescription === "string" &&
+      typeof image.photographerName === "string" &&
+      typeof image.photographerProfileUrl === "string" &&
+      typeof image.photoPageUrl === "string" &&
+      (image.blurHash === null || typeof image.blurHash === "string")
+    );
+  });
 }
 
 function parseFiles(value: unknown): ExportLink[] {

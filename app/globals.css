@@ -246,6 +246,65 @@ body {
   cursor: default;
 }
 
+.unsplash-results {
+  margin-top: 14px;
+}
+
+.unsplash-heading {
+  margin: 0 0 8px;
+  color: #525252;
+  font-size: 13px;
+}
+
+.unsplash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.unsplash-card {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.unsplash-card > a {
+  display: block;
+  background: #f4f4f5;
+}
+
+.unsplash-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+}
+
+.unsplash-card figcaption {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  color: #737373;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.unsplash-card figcaption a {
+  color: #525252;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.unsplash-description {
+  overflow: hidden;
+  color: #404040;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .composer-wrap {
   padding: 8px 0 20px;
   background: #ffffff;

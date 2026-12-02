@@ -146,6 +146,13 @@ export function processSummary(steps: ProcessStep[]): string {
     }
   }
 
+  const imageSearches = settled.filter((step) => step.title === "搜索配图");
+  if (imageSearches.some((step) => step.state === "done" && !step.detail.includes("没有找到"))) {
+    parts.push("已搜索配图");
+  } else if (imageSearches.some((step) => step.state === "failed")) {
+    parts.push("配图搜索未完成");
+  }
+
   if (settled.some((step) => step.detail === "等待确认")) {
     parts.push("等待确认");
   }
@@ -185,6 +192,9 @@ function runningTitle(name: string): string {
   if (name === "export_pdf") {
     return "正在生成 PDF";
   }
+  if (name === "unsplash_search") {
+    return "正在搜索配图";
+  }
   return "正在调用工具";
 }
 
@@ -194,6 +204,9 @@ function finishedTitle(name: string): string {
   }
   if (name === "export_pdf") {
     return "生成 PDF";
+  }
+  if (name === "unsplash_search") {
+    return "搜索配图";
   }
   return "调用工具";
 }

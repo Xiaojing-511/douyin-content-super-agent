@@ -22,7 +22,7 @@ import {
 } from "@/components/conversationClient";
 import { clientLogger } from "@/components/clientLogger";
 import { markWaitingForApproval, parseProcessStep, stepFromTool, upsertProcessStep, writeStep } from "@/lib/conversation/process";
-import type { ApprovalCard, ConversationHistory, ExportLink, ProcessStep, VisibleMessage } from "@/lib/conversation/types";
+import type { ApprovalCard, ConversationHistory, ExportLink, ProcessStep, UnsplashImage, VisibleMessage } from "@/lib/conversation/types";
 
 export type SendOutcome = "completed" | "cancelled" | "failed" | "paused";
 
@@ -76,6 +76,7 @@ export function useSingleConversation(): SingleConversationState {
       role: message.role,
       content: message.content,
       process: message.process ?? undefined,
+      images: message.images ?? undefined,
     }));
     const pending = history.pending;
     approvalRef.current = pending?.approval ?? null;
@@ -94,6 +95,7 @@ export function useSingleConversation(): SingleConversationState {
           content: pending.assistantText,
           process: pending.process ?? undefined,
           exports: pending.files,
+          images: pending.images,
           approval: pending.approval,
         },
       ]);
@@ -229,6 +231,15 @@ export function useSingleConversation(): SingleConversationState {
                 ),
               );
             },
+            onImages: (images) => {
+              setMessages((currentMessages) =>
+                currentMessages.map((message) =>
+                  message.localKey === EMPTY_ASSISTANT_LOCAL_KEY
+                    ? { ...message, images: mergeImages(message.images, images) }
+                    : message,
+                ),
+              );
+            },
             onInterrupt: (card) => {
               pausedForApproval = true;
               showApproval(card);
@@ -353,6 +364,15 @@ export function useSingleConversation(): SingleConversationState {
                 currentMessages.map((message) =>
                   message.localKey === EMPTY_ASSISTANT_LOCAL_KEY
                     ? { ...message, exports: addExport(message.exports, file) }
+                    : message,
+                ),
+              );
+            },
+            onImages: (images) => {
+              setMessages((currentMessages) =>
+                currentMessages.map((message) =>
+                  message.localKey === EMPTY_ASSISTANT_LOCAL_KEY
+                    ? { ...message, images: mergeImages(message.images, images) }
                     : message,
                 ),
               );
@@ -495,6 +515,14 @@ function addExport(current: ExportLink[] | undefined, file: ExportLink): ExportL
     return existing;
   }
   return [...existing, file];
+}
+
+function mergeImages(current: UnsplashImage[] | undefined, incoming: UnsplashImage[]): UnsplashImage[] {
+  const byId = new Map((current ?? []).map((image) => [image.id, image]));
+  for (const image of incoming) {
+    byId.set(image.id, image);
+  }
+  return [...byId.values()];
 }
 
 function wait(milliseconds: number): Promise<void> {

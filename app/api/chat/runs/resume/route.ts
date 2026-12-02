@@ -12,12 +12,13 @@ import {
   encodeErrorEvent,
   encodeFileSavedEvent,
   encodeInterruptEvent,
+  encodeImagesEvent,
   encodeStatusEvent,
   encodeToolEvent,
   encodeTraceEvent,
 } from "@/lib/conversation/sse";
 import { openVisitor, withVisitorCookie } from "@/lib/conversation/visitor";
-import type { ExportLink, ProcessStep } from "@/lib/conversation/types";
+import type { ExportLink, ProcessStep, UnsplashImage } from "@/lib/conversation/types";
 import { ensureConversationSchema } from "@/lib/db/client";
 import { exportMarkerLine } from "@/lib/exports/marker";
 import { KnowledgeRetrievalError } from "@/lib/knowledge/errors";
@@ -88,6 +89,7 @@ export async function POST(request: Request) {
     async start(controller) {
       const assistantParts: string[] = pending.assistantText ? [pending.assistantText] : [];
       const savedFiles: ExportLink[] = [...pending.files];
+      const savedImages: UnsplashImage[] = [...pending.images];
       let processSteps: ProcessStep[] = pending.process ? [...pending.process] : [];
       let exportMarkersAdded = false;
       let finished = false;
@@ -123,7 +125,8 @@ export async function POST(request: Request) {
         }
         persistTask = (async () => {
           appendExportMarkers();
-          const assistantText = assistantParts.join("");
+          const assistantText =
+            assistantParts.join("") || (savedImages.length > 0 ? "找到以下 Unsplash 配图。" : "");
           if (!userText || !assistantText) {
             return "empty";
           }
@@ -133,6 +136,7 @@ export async function POST(request: Request) {
               userText,
               assistantText,
               processToStore(processSteps, stopController.signal.aborted),
+              savedImages,
             );
             await deletePendingTurn(threadId);
             return "saved";
@@ -155,6 +159,7 @@ export async function POST(request: Request) {
           assistantText: assistantParts.join(""),
           process: processToStore(processSteps, false),
           files: savedFiles,
+          images: savedImages,
         });
       };
 
@@ -172,6 +177,7 @@ export async function POST(request: Request) {
               assistantText: assistantParts.join(""),
               process: processToStore(processSteps, true),
               files: savedFiles,
+              images: savedImages,
             });
           } else {
             await persistVisibleTurn();
@@ -217,6 +223,15 @@ export async function POST(request: Request) {
           if (event.type === "file") {
             savedFiles.push({ fileId: event.fileId, title: event.title });
             enqueue(controller, encoder.encode(encodeFileSavedEvent(event.fileId, event.title, event.bytes)));
+            continue;
+          }
+          if (event.type === "images") {
+            for (const image of event.images) {
+              if (!savedImages.some((existing) => existing.id === image.id)) {
+                savedImages.push(image);
+              }
+            }
+            enqueue(controller, encoder.encode(encodeImagesEvent(event.images)));
             continue;
           }
           if (event.type === "interrupt") {

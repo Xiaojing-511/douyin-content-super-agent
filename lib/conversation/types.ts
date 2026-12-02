@@ -19,6 +19,8 @@ export interface ConversationMessage {
   createdAt: string;
   /** 用户消息始终是 null。助手消息没有可展示的步骤时也是 null。 */
   process: ProcessStep[] | null;
+  /** 这一条助手回复检索到的 Unsplash 配图。 */
+  images?: UnsplashImage[] | null;
 }
 
 export interface ConversationHistory {
@@ -47,6 +49,7 @@ export interface PendingTurn {
   assistantText: string;
   process: ProcessStep[] | null;
   files: ExportLink[];
+  images: UnsplashImage[];
   approval: ApprovalCard;
 }
 
@@ -88,6 +91,21 @@ export interface StreamFileData {
   bytes: string;
 }
 
+export interface UnsplashImage {
+  id: string;
+  imageUrl: string;
+  thumbnailUrl: string;
+  altDescription: string;
+  photographerName: string;
+  photographerProfileUrl: string;
+  photoPageUrl: string;
+  blurHash: string | null;
+}
+
+export interface StreamImagesData {
+  images: UnsplashImage[];
+}
+
 export interface ExportLink {
   fileId: string;
   title: string;
@@ -101,6 +119,7 @@ export interface VisibleMessage {
   live?: boolean;
   process?: ProcessStep[];
   exports?: ExportLink[];
+  images?: UnsplashImage[];
   /** 这一轮停在确认上。只有还没落库的助手气泡会带。 */
   approval?: ApprovalCard;
 }

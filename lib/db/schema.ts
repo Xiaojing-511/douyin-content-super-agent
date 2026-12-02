@@ -1,6 +1,6 @@
 import { bigint, index, jsonb, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
 
-import type { ExportLink, ProcessStep } from "@/lib/conversation/types";
+import type { ExportLink, ProcessStep, UnsplashImage } from "@/lib/conversation/types";
 
 /**
  * 业务表有两张。knowledge_chunks 用 pgvector 的距离运算符查询，由灌库命令建表，不放在这里。
@@ -19,6 +19,7 @@ export const conversationMessages = pgTable(
     role: varchar("role", { length: 16 }).notNull(),
     content: text("content").notNull(),
     process: jsonb("process").$type<ProcessStep[] | null>(),
+    images: jsonb("images").$type<UnsplashImage[] | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("ix_conversation_messages_thread_id_id").on(table.threadId, table.id)],
@@ -30,5 +31,6 @@ export const pendingTurns = pgTable("pending_turns", {
   assistantText: text("assistant_text").notNull(),
   process: jsonb("process").$type<ProcessStep[] | null>(),
   files: jsonb("files").$type<ExportLink[] | null>(),
+  images: jsonb("images").$type<UnsplashImage[] | null>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

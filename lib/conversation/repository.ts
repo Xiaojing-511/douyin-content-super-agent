@@ -6,7 +6,7 @@ import { getDatabase } from "@/lib/db/client";
 import { conversationMessages } from "@/lib/db/schema";
 import { logInfo, previewText } from "@/lib/logging";
 import { parseProcess } from "@/lib/conversation/process";
-import type { ConversationMessage, ConversationRole, ProcessStep } from "@/lib/conversation/types";
+import type { ConversationMessage, ConversationRole, ProcessStep, UnsplashImage } from "@/lib/conversation/types";
 
 /**
  * 把一轮里的用户原文和助手正文放进同一个事务。
@@ -37,6 +37,7 @@ export async function listMessages(threadId: string): Promise<ConversationMessag
     content: record.content,
     createdAt: record.createdAt.toISOString(),
     process: record.role === ASSISTANT_ROLE ? parseProcess(record.process) : null,
+    images: record.role === ASSISTANT_ROLE ? parseUnsplashImages(record.images) : null,
   }));
 }
 
@@ -45,6 +46,7 @@ export async function appendCompletedTurn(
   userText: string,
   assistantText: string,
   process: ProcessStep[] | null,
+  images: UnsplashImage[] = [],
 ): Promise<void> {
   if (!userText || !assistantText) {
     throw new Error("完成的一轮必须同时包含用户原文和助手全文");
@@ -53,8 +55,8 @@ export async function appendCompletedTurn(
   const database = getDatabase();
   await database.transaction(async (transaction) => {
     await transaction.insert(conversationMessages).values([
-      { threadId, role: USER_ROLE, content: userText, process: null },
-      { threadId, role: ASSISTANT_ROLE, content: assistantText, process },
+      { threadId, role: USER_ROLE, content: userText, process: null, images: null },
+      { threadId, role: ASSISTANT_ROLE, content: assistantText, process, images },
     ]);
   });
 
@@ -64,6 +66,33 @@ export async function appendCompletedTurn(
     回复字数: Array.from(assistantText).length,
     过程步数: process?.length ?? 0,
   });
+}
+
+function parseUnsplashImages(value: unknown): UnsplashImage[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const images = value.filter(isUnsplashImage);
+  return images.length > 0 ? images : null;
+}
+
+function isUnsplashImage(value: unknown): value is UnsplashImage {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const item = value as Partial<UnsplashImage>;
+  return (
+    typeof item.id === "string" &&
+    typeof item.imageUrl === "string" &&
+    item.imageUrl.startsWith("https://images.unsplash.com/") &&
+    typeof item.thumbnailUrl === "string" &&
+    item.thumbnailUrl.startsWith("https://images.unsplash.com/") &&
+    typeof item.altDescription === "string" &&
+    typeof item.photographerName === "string" &&
+    typeof item.photographerProfileUrl === "string" &&
+    typeof item.photoPageUrl === "string" &&
+    (item.blurHash === null || typeof item.blurHash === "string")
+  );
 }
 
 function conversationRole(role: string): ConversationRole {

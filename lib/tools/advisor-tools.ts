@@ -5,7 +5,23 @@ import { z } from "zod";
 
 import { askApproval } from "@/lib/graph/approval";
 import { writeExportPdf } from "@/lib/tools/export-pdf";
+import { searchUnsplash } from "@/lib/tools/unsplash-search";
 import { searchWeb } from "@/lib/tools/web-search";
+
+const unsplashSearchTool = tool(
+  async ({ query }, runtime) => {
+    const outcome = await searchUnsplash(query, runtime);
+    return JSON.stringify(outcome);
+  },
+  {
+    name: "unsplash_search",
+    description:
+      "只在用户明确要求搜索、推荐或查找口播配图时调用。把中文意思翻译成简短英文搜索词。每次只搜索一次，最多返回 6 张竖图。不要编造图片内容或摄影师信息。",
+    schema: z.object({
+      query: z.string().min(1).max(200).describe("简短的英文 Unsplash 搜索词"),
+    }),
+  },
+);
 
 const webSearchTool = tool(
   async ({ query }, runtime) => {
@@ -37,6 +53,7 @@ const exportPdfSchema = z.object({
 export interface ToolPolicy {
   webSearch: boolean;
   threadId: string;
+  unsplashSearchUsed: boolean;
 }
 
 function exportPdfTool(threadId: string): StructuredToolInterface {
@@ -81,8 +98,9 @@ function exportPdfTool(threadId: string): StructuredToolInterface {
   );
 }
 
-/** 联网开关关掉时，模型看不到 web_search。导出始终在列表里，由模型决定是否调用。 */
+/** Unsplash 搜索在本轮未使用时和 PDF 导出可用；联网搜索受页面开关控制。 */
 export function toolsFor(policy: ToolPolicy): StructuredToolInterface[] {
   const pdf = exportPdfTool(policy.threadId);
-  return policy.webSearch ? [webSearchTool, pdf] : [pdf];
+  const availableTools = policy.unsplashSearchUsed ? [pdf] : [unsplashSearchTool, pdf];
+  return policy.webSearch ? [webSearchTool, ...availableTools] : availableTools;
 }

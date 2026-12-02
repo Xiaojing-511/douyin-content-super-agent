@@ -12,11 +12,12 @@ import {
   encodeErrorEvent,
   encodeFileSavedEvent,
   encodeInterruptEvent,
+  encodeImagesEvent,
   encodeStatusEvent,
   encodeToolEvent,
   encodeTraceEvent,
 } from "@/lib/conversation/sse";
-import type { ProcessStep } from "@/lib/conversation/types";
+import type { ProcessStep, UnsplashImage } from "@/lib/conversation/types";
 import { ensureConversationSchema } from "@/lib/db/client";
 import { KnowledgeRetrievalError } from "@/lib/knowledge/errors";
 import { logError, logStep, previewText, redactSecrets, type LogDetails } from "@/lib/logging";
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
     async start(controller) {
       const assistantParts: string[] = [];
       const savedFiles: ExportLink[] = [];
+      const savedImages: UnsplashImage[] = [];
       let processSteps: ProcessStep[] = [];
       let exportMarkersAdded = false;
       let phase: "prepare" | "model" | "persist" = "prepare";
@@ -125,7 +127,8 @@ export async function POST(request: Request) {
         }
         persistTask = (async () => {
           appendExportMarkers();
-          const assistantText = assistantParts.join("");
+          const assistantText =
+            assistantParts.join("") || (savedImages.length > 0 ? "找到以下 Unsplash 配图。" : "");
           if (!assistantText) {
             return "empty";
           }
@@ -149,6 +152,7 @@ export async function POST(request: Request) {
               userText,
               assistantText,
               processToStore(processSteps, stopController.signal.aborted),
+              savedImages,
             );
             return "saved";
           } catch (error: unknown) {
@@ -304,6 +308,19 @@ export async function POST(request: Request) {
             continue;
           }
 
+          if (event.type === "images") {
+            for (const image of event.images) {
+              if (!savedImages.some((existing) => existing.id === image.id)) {
+                savedImages.push(image);
+              }
+            }
+            if (!enqueue(controller, encoder.encode(encodeImagesEvent(event.images)))) {
+              await finishStopped();
+              return;
+            }
+            continue;
+          }
+
           if (event.type === "interrupt") {
             processSteps = markWaitingForApproval(processSteps);
             try {
@@ -313,6 +330,7 @@ export async function POST(request: Request) {
                 assistantText: assistantParts.join(""),
                 process: processToStore(processSteps, false),
                 files: savedFiles,
+                images: savedImages,
               });
             } catch (error: unknown) {
               logError("等待确认时没有记下页面上的正文", {

@@ -77,6 +77,38 @@ function AssistantMessage({
       <div className="assistant-block">
         <ProcessDisclosure steps={message.process} live={message.live === true} />
         {parsed.body ? <p className="assistant-text">{parsed.body}</p> : null}
+        {message.images?.length ? (
+          <section className="unsplash-results" aria-label="Unsplash 配图">
+            <p className="unsplash-heading">相关配图</p>
+            <div className="unsplash-grid">
+              {message.images.map((image) => (
+                <figure key={image.id} className="unsplash-card">
+                  <a href={image.photoPageUrl} target="_blank" rel="noreferrer">
+                    <img
+                      className="unsplash-photo"
+                      src={image.imageUrl}
+                      alt={image.altDescription}
+                      loading="lazy"
+                    />
+                  </a>
+                  <figcaption>
+                    <span className="unsplash-description">{image.altDescription}</span>
+                    <span>
+                      摄影：
+                      <a href={image.photographerProfileUrl} target="_blank" rel="noreferrer">
+                        {image.photographerName}
+                      </a>
+                      {" · "}
+                      <a href={image.photoPageUrl} target="_blank" rel="noreferrer">
+                        Unsplash
+                      </a>
+                    </span>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {message.approval ? (
           <ApprovalCardView
             approval={message.approval}

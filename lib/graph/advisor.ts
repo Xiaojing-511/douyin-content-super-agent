@@ -23,7 +23,7 @@ import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
 
 import { config } from "@/lib/config";
-import type { ApprovalCard, ConversationMessage, ProcessStep } from "@/lib/conversation/types";
+import type { ApprovalCard, ConversationMessage, ProcessStep, UnsplashImage } from "@/lib/conversation/types";
 import { getCheckpointer } from "@/lib/graph/checkpoint";
 import { approvalRequestSchema, type ApprovalDecision } from "@/lib/graph/approval";
 import { loadAdvisorSystemPrompt } from "@/lib/graph/load-system-prompt";
@@ -60,7 +60,7 @@ const AdvisorState = Annotation.Root({
   }),
   toolPolicy: Annotation<ToolPolicy>({
     reducer: (_current, update) => update,
-    default: () => ({ webSearch: false, threadId: "" }),
+    default: () => ({ webSearch: false, threadId: "", unsplashSearchUsed: false }),
   }),
   toolRound: Annotation<number>({
     reducer: (_current, update) => update,
@@ -246,13 +246,25 @@ async function toolsNode(
         detail: outcome.detail,
       },
     });
+    const images = readUnsplashResults(message);
+    if (images.length > 0) {
+      runConfig.writer?.({ images });
+    }
     const saved = readSavedPdf(message);
     if (saved) {
       reportTrace(runConfig, "PDF 已写入", { 标题: saved.title, 文件: saved.fileId, 字节: saved.bytes });
       runConfig.writer?.({ file: saved });
     }
   }
-  return { messages: toolMessages, toolRound: state.toolRound + 1 };
+  return {
+    messages: toolMessages,
+    toolRound: state.toolRound + 1,
+    toolPolicy: {
+      ...state.toolPolicy,
+      unsplashSearchUsed:
+        state.toolPolicy.unsplashSearchUsed || toolMessages.some((message) => message.name === "unsplash_search"),
+    },
+  };
 }
 
 async function forceReplyNode(
@@ -344,6 +356,7 @@ export type AdvisorStreamEvent =
   | { type: "trace"; step: string; detail?: unknown }
   | { type: "status"; step: ProcessStep }
   | { type: "tool"; id: string; phase: "call" | "done" | "error"; name: string; detail: string }
+  | { type: "images"; images: UnsplashImage[] }
   | { type: "file"; fileId: string; title: string; bytes: number }
   | { type: "interrupt"; approval: ApprovalCard };
 
@@ -368,7 +381,7 @@ export async function* iterAdvisorDeltas(input: {
         ...input.history.map(toLangChainMessage),
         new HumanMessage({ content: input.userText }),
       ],
-      toolPolicy: { webSearch: input.webSearch, threadId: input.threadId },
+      toolPolicy: { webSearch: input.webSearch, threadId: input.threadId, unsplashSearchUsed: false },
       toolRound: 0,
     },
     streamConfig(input.threadId, input.signal, {
@@ -493,6 +506,9 @@ function buildSystemPrompt(state: typeof AdvisorState.State): string {
   const tools = toolsFor(state.toolPolicy);
   const toolNote = [
     `这一轮可以调用的工具：${tools.map((item) => item.name).join("、")}。`,
+    state.toolPolicy.unsplashSearchUsed
+      ? "这一轮已经搜索过 Unsplash 配图，不要再次搜索。"
+      : "只有用户明确要求搜索、推荐或查找配图时才调用 unsplash_search；把中文场景翻译成简短英文搜索词。图片结果包含图片描述和摄影师信息，最终回复要说明配图来自 Unsplash。普通口播创作不要自动搜索配图。",
     state.toolPolicy.webSearch
       ? "用户打开了联网搜索，希望用网页资料补充这一轮回答。写口播前先调用一次 web_search。知识库继续负责机制、说法和边界；搜索结果用来补充例子、出处和可核对的事实。召回到了知识库也不能跳过这次搜索。只用工具返回的链接。没有结果时不要写「研究表明」。搜索返回或失败之后直接写正文，不要为同一件事再搜一次。"
       : "这一轮没有 web_search。不要声称已经检索了外部网页。",
@@ -563,6 +579,9 @@ function toolOutcome(message: ToolMessage): { failed: boolean; detail: string } 
   const payload = readToolPayload(message);
   if (payload?.ok === false) {
     const reason = typeof payload.reason === "string" ? payload.reason : "";
+    if (message.name === "unsplash_search") {
+      return { failed: true, detail: "没有找到配图" };
+    }
     if (message.name === "export_pdf") {
       if (reason.includes("取消")) {
         return { failed: true, detail: "已取消，继续写口播" };
@@ -580,22 +599,56 @@ function toolOutcome(message: ToolMessage): { failed: boolean; detail: string } 
   if (message.name === "web_search") {
     return { failed: false, detail: "已返回" };
   }
+  if (message.name === "unsplash_search") {
+    const images = readUnsplashResults(message);
+    return { failed: false, detail: images.length > 0 ? `找到 ${images.length} 张` : "没有找到配图" };
+  }
   return { failed: false, detail: "" };
 }
 
-function readToolPayload(message: ToolMessage): { ok?: unknown; reason?: unknown } | null {
+function readToolPayload(message: ToolMessage): { ok?: unknown; reason?: unknown; results?: unknown } | null {
   if (typeof message.content !== "string") {
     return null;
   }
   try {
     const parsed = JSON.parse(message.content) as unknown;
     if (typeof parsed === "object" && parsed !== null) {
-      return parsed as { ok?: unknown; reason?: unknown };
+      return parsed as { ok?: unknown; reason?: unknown; results?: unknown };
     }
   } catch {
     return null;
   }
   return null;
+}
+
+function readUnsplashResults(message: ToolMessage): UnsplashImage[] {
+  if (message.name !== "unsplash_search" || message.status === "error") {
+    return [];
+  }
+  const results = readToolPayload(message)?.results;
+  if (!Array.isArray(results)) {
+    return [];
+  }
+  return results.filter(isUnsplashImage);
+}
+
+function isUnsplashImage(value: unknown): value is UnsplashImage {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const item = value as Partial<UnsplashImage>;
+  return (
+    typeof item.id === "string" &&
+    typeof item.imageUrl === "string" &&
+    item.imageUrl.startsWith("https://images.unsplash.com/") &&
+    typeof item.thumbnailUrl === "string" &&
+    item.thumbnailUrl.startsWith("https://images.unsplash.com/") &&
+    typeof item.altDescription === "string" &&
+    typeof item.photographerName === "string" &&
+    typeof item.photographerProfileUrl === "string" &&
+    typeof item.photoPageUrl === "string" &&
+    (item.blurHash === null || typeof item.blurHash === "string")
+  );
 }
 
 function isAbortError(error: unknown): boolean {
@@ -724,6 +777,12 @@ function readCustomChunk(chunk: unknown): AdvisorStreamEvent | null {
           detail: typeof detail === "string" ? detail : "",
         };
       }
+    }
+  }
+  if ("images" in chunk && Array.isArray((chunk as { images?: unknown }).images)) {
+    const images = ((chunk as { images: unknown[] }).images).filter(isUnsplashImage);
+    if (images.length > 0) {
+      return { type: "images", images };
     }
   }
   if ("file" in chunk) {

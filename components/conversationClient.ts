@@ -20,9 +20,11 @@ import type {
   StreamDoneData,
   StreamErrorData,
   StreamFileData,
+  StreamImagesData,
   StreamStatusData,
   StreamToolData,
   StreamTraceData,
+  UnsplashImage,
 } from "@/lib/conversation/types";
 
 export class ConversationRequestError extends Error {
@@ -79,6 +81,7 @@ export interface StreamHandlers {
   onStatus: (status: StreamStatusData) => void;
   onTool: (tool: StreamToolData) => void;
   onFile: (file: ExportLink) => void;
+  onImages: (images: UnsplashImage[]) => void;
   onInterrupt: (approval: ApprovalCard) => void;
   onDone: (doneData: StreamDoneData) => void;
   onStreamError: (message: string) => void;
@@ -270,6 +273,16 @@ function dispatchServerEvent(eventName: string, data: unknown, handlers: StreamH
     }
     return;
   }
+  if (eventName === "image.results") {
+    const imageData = data as StreamImagesData;
+    if (Array.isArray(imageData?.images)) {
+      const images = imageData.images.filter(isUnsplashImage);
+      if (images.length > 0) {
+        handlers.onImages(images);
+      }
+    }
+    return;
+  }
   if (eventName === "interrupt") {
     const approval = readApprovalCard(data);
     if (approval) {
@@ -294,6 +307,24 @@ function dispatchServerEvent(eventName: string, data: unknown, handlers: StreamH
     clientLogger.error("收到错误事件", { 原因: errorData.message });
     handlers.onStreamError(errorData.message);
   }
+}
+
+function isUnsplashImage(value: unknown): value is UnsplashImage {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const image = value as Partial<UnsplashImage>;
+  return (
+    typeof image.id === "string" &&
+    typeof image.imageUrl === "string" &&
+    image.imageUrl.startsWith("https://images.unsplash.com/") &&
+    typeof image.thumbnailUrl === "string" &&
+    image.thumbnailUrl.startsWith("https://images.unsplash.com/") &&
+    typeof image.altDescription === "string" &&
+    typeof image.photographerName === "string" &&
+    typeof image.photographerProfileUrl === "string" &&
+    typeof image.photoPageUrl === "string"
+  );
 }
 
 function readApprovalCard(data: unknown): ApprovalCard | null {
